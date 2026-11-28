@@ -71,20 +71,54 @@ The workflow has two jobs:
 
 ## How the GLB files were generated
 
-The 10 GLB files in `assets/creatures/models/` were generated programmatically by `scripts/glb_gen/creature_glb_gen.py` using:
-- `numpy` for vertex/index math
-- `pygltflib` for glTF 2.0 serialization
-- A custom mesh builder combining UV spheres, cones, cylinders, and boxes per species silhouette
-- A 21-bone skeleton with rest positions and inverse-bind matrices
-- 14 procedural bone animations with keyframes per bone
+The 10 GLB files in `assets/creatures/models/` are derived from the
+**Vuena Free Low-Poly Animals CC0** pack (https://github.com/Vuena/free-low-poly-animals-cc0).
 
-To regenerate the GLB files:
+Source: 3 hand-modeled animals (cat, fox, owl), each with:
+- ~4200–4700 vertices and ~7000–7900 triangles (LOD0)
+- 19-bone skeleton (cat/fox) or 13-bone skeleton (owl)
+- 12 real keyframe animations (idle, walk, run, jump, eat, sit, sleep, attack, call, hit, death, idle_alt)
+- Embedded PBR materials with albedo + ORM textures
+- CC0 1.0 Universal license (public domain, commercial use, no attribution required)
+
+The two scripts in `tools/glb_gen/`:
+1. `remap_anim_names.py` — renames the source animations to the project's 14
+   `AnimNames` constants (`land` reuses `jump`, `happy` reuses `idle_alt`,
+   `play` reuses `attack`, `discover` reuses `call`, `evolve` reuses `death`,
+   `reaction` reuses `hit`, `hungry` reuses `eat`, etc.)
+2. `clone_glb_to_species.py` — clones each source animal to multiple species
+   and tints the material's `baseColorFactor` to the per-species color from
+   `scripts/creatures/species_catalog.gd`
+
+Mapping:
+- cat → slimy, moss_foot, stone_hide, pearl_shell
+- fox → flame_tail, bloom_tail, frost_horn
+- owl → night_glow, wind_balloon, cloud_wool
+
+To regenerate the GLB files from the source:
 ```bash
-pip install numpy pygltflib trimesh
-python3 scripts/glb_gen/creature_glb_gen.py assets/creatures/models/
+# 1. Download the source GLBs from Vuena's CC0 repo
+mkdir -p /tmp/vuena_glb && cd /tmp/vuena_glb
+for slug in cat fox owl; do
+    curl -L -o "animal_${slug}.glb" \
+        "https://raw.githubusercontent.com/Vuena/free-low-poly-animals-cc0/main/GLB/animal_${slug}.glb"
+done
+
+# 2. Remap animation names
+python3 tools/glb_gen/remap_anim_names.py \
+    /tmp/vuena_glb/animal_cat.glb \
+    /tmp/vuena_glb/animal_fox.glb \
+    /tmp/vuena_glb/animal_owl.glb
+
+# 3. Clone and tint to 10 species
+python3 tools/glb_gen/clone_glb_to_species.py \
+    /tmp/vuena_glb assets/creatures/models/
 ```
 
-The generated meshes are intentionally simple (low-poly procedural). They are **real rigged GLB files** (not Godot Placeholder primitives) and serve as a working baseline. A 3D artist can later replace them with hand-modeled high-quality GLB files using the same slug names and the same 14 animation names — no code changes required.
+If a 3D artist later wants to replace these with custom hand-modeled creatures
+matching each species' silhouette more closely, they can drop new GLB files in
+`assets/creatures/models/` using the same slug names and the same 14 animation
+names; no code changes required.
 
 ## Documentation
 

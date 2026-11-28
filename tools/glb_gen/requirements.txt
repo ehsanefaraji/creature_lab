@@ -1,3 +1,7 @@
-numpy>=2.0
-pygltflib>=1.16
-trimesh>=4.0
+# Requirements for GLB asset setup scripts
+# (remap_anim_names.py and clone_glb_to_species.py only use stdlib:
+#  json, struct, sys, os, shutil — no pip packages needed)
+
+# Optional, for validation only:
+# trimesh>=4.0    # validate GLB structure and mesh stats
+# pygltflib>=1.16 # alternative GLB parser/validator
