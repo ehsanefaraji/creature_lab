@@ -5,6 +5,7 @@ config/name="Creature Lab - آزمایشگاه موجودات عجیب"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.3", "GL Compatibility")
 config/description="A colorful creature discovery and care game for children aged 8-10. v0.3: rig/animation-ready architecture + 10-species catalog + procedural placeholder fallback."
+config/icon="res://assets/icons/icon.png"
 
 [autoload]
 SpeciesCatalog="*res://scripts/creatures/species_catalog.gd"
