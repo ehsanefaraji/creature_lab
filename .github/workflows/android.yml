@@ -10,6 +10,11 @@ on:
 permissions:
   contents: read
 
+# متغیرهای محیطی مشترک بین jobها
+env:
+  ANDROID_HOME: /usr/local/lib/android/sdk
+  ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+
 jobs:
   validate:
     name: Validate GDScript and project
@@ -54,11 +59,50 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Locate sdkmanager (no external action, no deprecated 'tools' package)
+        run: |
+          # سعی در یافتن sdkmanager در مسیرهای رایج روی ubuntu-latest
+          SDKMANAGER=""
+          for path in \
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "$ANDROID_HOME/cmdline-tools/16.0/bin/sdkmanager" \
+            "$ANDROID_HOME/cmdline-tools/20.0/bin/sdkmanager" \
+            "$ANDROID_HOME/cmdline-tools/bin/sdkmanager" \
+            "$ANDROID_HOME/tools/bin/sdkmanager"; do
+            if [ -x "$path" ]; then
+              SDKMANAGER="$path"
+              break
+            fi
+          done
+          if [ -z "$SDKMANAGER" ]; then
+            echo "::error::sdkmanager not found in any common location"
+            ls -la "$ANDROID_HOME/cmdline-tools/" || true
+            exit 1
+          fi
+          echo "Found sdkmanager at: $SDKMANAGER"
+          echo "SDKMANAGER=$SDKMANAGER" >> $GITHUB_ENV
+          # ذخیره در فایل برای استفاده‌ی مراحل بعدی
+          echo "$SDKMANAGER" > /tmp/sdkmanager_path.txt
 
-      - name: Install Android build tools
-        run: sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+      - name: Accept Android SDK licenses
+        run: |
+          SDKMANAGER=$(cat /tmp/sdkmanager_path.txt)
+          # Accept all licenses non-interactively
+          yes | "$SDKMANAGER" --licenses > /tmp/licenses.log 2>&1 || true
+          echo "--- licenses log tail ---"
+          tail -10 /tmp/licenses.log
+
+      - name: Install Android build tools (no 'tools' package, which is deprecated)
+        run: |
+          SDKMANAGER=$(cat /tmp/sdkmanager_path.txt)
+          # فقط پکیج‌های موردنیاز Godot برای Android export
+          # پکیج 'tools' توسط Google deprecation شده و نصب آن شکست می‌خورد.
+          "$SDKMANAGER" \
+            "platform-tools" \
+            "platforms;android-34" \
+            "build-tools;34.0.0"
+          echo "--- installed packages ---"
+          "$SDKMANAGER" --list_installed || "$SDKMANAGER" --list 2>&1 | head -30
 
       - name: Configure Android SDK for Godot
         run: |
@@ -71,6 +115,8 @@ jobs:
           export/android/debug_keystore_use_custom=false
           export/android/shutdown_adb_on_exit=true
           EOF
+          echo "--- editor_settings ---"
+          cat "$HOME/.config/godot/editor_settings-4.tres"
 
       - name: Export Android APK
         run: |
