@@ -82,6 +82,29 @@ func react_deselect() -> void:
 func react_damage() -> void:
     _trigger_reaction(AnimNames.REACTION, 0.6)
 
+# واکنش هنگام drag شدن توسط بازیکن: پخش walk بدون timeout
+# (هنگام drag، موجود در حال حرکت است — تا زمانی که drag ادامه دارد، walk پخش می‌شود)
+func react_walk() -> void:
+    if animator == null:
+        return
+    if _reacting:
+        _reacting = false  # لغو هر واکنش قبلی
+    is_being_dragged = true
+    _current_intent = "walk"
+    animator.play(AnimNames.WALK)
+
+# پایان drag: بازگشت به idle
+func react_walk_end() -> void:
+    if animator == null:
+        return
+    is_being_dragged = false
+    _current_intent = "idle"
+    _timer = 0.0  # ریست timer برای تصمیم‌گیری جدید
+    animator.to_idle()
+
+# واکنش هنگام شروع انتخاب با tap (نه drag)
+# (همان react_select ولی با نام مستعار برای وضوح)
+
 # راه‌اندازی یک واکنش یک‌باره
 func _trigger_reaction(anim: String, duration: float) -> void:
     if animator == null:
@@ -98,11 +121,17 @@ func _trigger_reaction(anim: String, duration: float) -> void:
     )
 
 # --- تصمیم‌گیری دوره‌ای (هر decision_interval ثانیه) ---
+# اگر موجود در حال drag توسط بازیکن باشد، decision متوقف می‌شود
+# تا intent بازیکن (walk) با intent سیستم تداخل نداشته باشد.
+var is_being_dragged: bool = false
+
 func _process(delta: float) -> void:
     if animator == null:
         return
     if _reacting:
         return  # تا پایان واکنش صبر کن
+    if is_being_dragged:
+        return  # بازیکن کنترل می‌کند، decision متوقف
     _timer += delta
     if _timer >= decision_interval:
         _timer = 0.0

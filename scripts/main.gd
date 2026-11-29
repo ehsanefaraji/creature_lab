@@ -38,26 +38,34 @@ var collection_label: Label = null
 var art_status_label: Label = null  # برچسب Placeholder/GLB
 var rng := RandomNumberGenerator.new()
 
-# --- کنترل دوربین ---
+# --- کنترل دوربین (ایزومتریک بالا) ---
+# زاویه‌ی ایزومتریک: دوربین بالا و کمی پشت، نگاه به مرکز صحنه
+# pitch = -45° (نگاه به پایین)، yaw = 0 (از جلو)، distance = 14
 var cam_yaw: float = 0.0
-var cam_pitch: float = -0.55  # ~ -31.5 درجه
-var cam_distance: float = 12.5
+var cam_pitch: float = -0.785  # ~ -45 درجه (ایزومتریک کلاسیک)
+var cam_distance: float = 14.0
 var cam_target_yaw: float = 0.0
-var cam_target_pitch: float = -0.55
-var cam_target_distance: float = 12.5
-const CAM_YAW_LIMIT: float = 0.9
-const CAM_PITCH_MIN: float = -0.9
-const CAM_PITCH_MAX: float = -0.18
-const CAM_DIST_MIN: float = 7.0
-const CAM_DIST_MAX: float = 18.0
+var cam_target_pitch: float = -0.785
+var cam_target_distance: float = 14.0
+# محدودیت‌های دوربین برای حالت ایزومتریک
+const CAM_YAW_LIMIT: float = 1.2       # اجازه‌ی چرخش بیشتر دور اطراف
+const CAM_PITCH_MIN: float = -1.20     # ~ -68 درجه (نگاه بسیار از بالا)
+const CAM_PITCH_MAX: float = -0.35     # ~ -20 درجه (نگاه کمتر از بالا)
+const CAM_DIST_MIN: float = 8.0
+const CAM_DIST_MAX: float = 22.0
 
 # --- کنترل لمسی ---
 var _touches: Dictionary = {}  # finger_id → Vector2
 var _last_pinch_dist: float = 0.0
-var _drag_active: bool = false
+var _drag_active: bool = false  # آیا دوربین در حال چرخش است؟
+var _creature_drag_active: bool = false  # آیا یک موجود در حال drag است؟
+var _dragged_creature: LabCreature = null  # موجود در حال drag
 var _drag_start: Vector2 = Vector2.ZERO
 var _drag_total: float = 0.0
 const TAP_THRESHOLD := 14.0
+# محدوده‌ی حرکت آزاد موجودات (مربع مرکز صحنه)
+const CREATURE_MOVE_LIMIT_X: float = 7.0
+const CREATURE_MOVE_LIMIT_Z: float = 4.5
 
 # --- سیگنال برای لمس روی موجود ---
 signal creature_tapped(index: int)
@@ -86,40 +94,43 @@ func _ready() -> void:
 # ====================================================================
 func _build_world() -> void:
     # --- WorldEnvironment حرفه‌ای ---
+    # پس‌زمینه: سبز تیره جنگلی برای کنتراست بالا با موجودات رنگارنگ
     var world := WorldEnvironment.new()
     var env := Environment.new()
     env.background_mode = Environment.BG_COLOR
-    env.background_color = Color("#a9e4f4")
+    env.background_color = Color("#1a3a2a")  # سبز تیره جنگلی
     env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-    env.ambient_light_color = Color("#e4f8ff")
-    env.ambient_light_energy = 0.85
+    env.ambient_light_color = Color("#2a4a3a")  # سبز تیره ملایم
+    env.ambient_light_energy = 0.55
     env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
     env.tonemap_white = 1.2
     # Glow نرم برای جلوه‌ی جادویی
     env.glow_enabled = true
-    env.glow_intensity = 0.7
+    env.glow_intensity = 0.6
     env.glow_strength = 0.85
-    env.glow_blend_mode = 2  # SOFT_LIGHT (int value to avoid enum access issues across versions)
+    env.glow_blend_mode = 2  # SOFT_LIGHT
     env.glow_normalized = true
-    # Fog سبک برای عمق
+    # Fog سبک برای عمق (با رنگ سبز تیره)
     env.fog_enabled = true
-    env.fog_light_color = Color("#cfe9f4")
-    env.fog_density = 0.012
+    env.fog_light_color = Color("#1a3a2a")
+    env.fog_density = 0.015
     env.fog_aerial_perspective = 0.35
     # Adjustment برای کنتراست ملایم
     env.adjustment_enabled = true
-    env.adjustment_brightness = 1.02
-    env.adjustment_contrast = 1.05
-    env.adjustment_saturation = 1.08
+    env.adjustment_brightness = 1.05
+    env.adjustment_contrast = 1.15
+    env.adjustment_saturation = 1.20
     world.environment = env
     add_child(world)
 
     # --- نور خورشید با سایه‌های نرم ---
+    # زاویه‌ی ایزومتریک بالا (۴۵ درجه) برای دید واضح از بالا
     var sun := DirectionalLight3D.new()
     sun.name = "Sun"
-    sun.rotation_degrees = Vector3(-48, -28, 4)
-    sun.light_energy = 1.45
-    sun.light_color = Color("#fff5e0")
+    # زاویه‌ی ایزومتریک: نور از بالا-راست بتابد (سایه‌ها به پایین-چپ بیفتند)
+    sun.rotation_degrees = Vector3(-60, 30, 0)  # تقریباً عمودی با کمی انحراف
+    sun.light_energy = 1.55
+    sun.light_color = Color("#fff5e0")  # نور گرم
     sun.shadow_enabled = true
     sun.shadow_bias = 0.04
     sun.shadow_normal_bias = 1.2
@@ -128,21 +139,22 @@ func _build_world() -> void:
     sun.directional_shadow_blend_splits = true
     add_child(sun)
 
-    # --- نور آفتابی پراکنده‌ی آبی برای پوست سرد ---
+    # --- نور آفتابی پراکنده‌ی سرد برای پر کردن سایه‌ها ---
     var fill := DirectionalLight3D.new()
     fill.name = "Fill"
-    fill.rotation_degrees = Vector3(35, 150, 0)
-    fill.light_energy = 0.32
-    fill.light_color = Color("#9ed0ff")
+    # از طرف مخالف خورشید، رنگ آبی-سرد ملایم
+    fill.rotation_degrees = Vector3(40, -150, 0)
+    fill.light_energy = 0.40
+    fill.light_color = Color("#80a0c0")  # آبی-سرد (نه آبی پر رنگ)
     fill.shadow_enabled = false
     add_child(fill)
 
-    # --- چند نور نقطه‌ای گرم برای فضای آزمایشگاه ---
+    # --- نور نقطه‌ای گرم برای فضای آزمایشگاه ---
     var warm := OmniLight3D.new()
     warm.position = Vector3(0, 4.5, -3.5)
     warm.light_color = Color("#ffd9a0")
-    warm.light_energy = 0.7
-    warm.omni_range = 6.5
+    warm.light_energy = 0.8
+    warm.omni_range = 7.0
     warm.omni_attenuation = 1.4
     warm.shadow_enabled = false
     add_child(warm)
@@ -160,11 +172,14 @@ func _build_world() -> void:
     camera.current = true
     camera_rig.add_child(camera)
 
-    # --- کف و دیوارها ---
-    _add_box("Floor", Vector3(0, -0.35, 0), Vector3(16, 0.5, 11), Color("#78d2a7"))
-    _add_box("BackWall", Vector3(0, 3.0, -5.1), Vector3(16, 6.5, 0.35), Color("#8dcde9"))
-    _add_box("LeftWall", Vector3(-7.8, 2.8, 0), Vector3(0.35, 6, 10), Color("#b3e0e9"))
-    _add_box("RightWall", Vector3(7.8, 2.8, 0), Vector3(0.35, 6, 10), Color("#b3e0e9"))
+    # --- کف و دیوارها (با کنتراست رنگی بالا نسبت به موجودات) ---
+    # کف: خاکی گرم (چوبی) — در تضاد با پس‌زمینه‌ی سبز تیره
+    _add_box("Floor", Vector3(0, -0.35, 0), Vector3(16, 0.5, 11), Color("#8b6f47"))  # چوبی خاکی
+    # دیوار پشتی: سنگی خاکستری-قهوه‌ای (گرم)
+    _add_box("BackWall", Vector3(0, 3.0, -5.1), Vector3(16, 6.5, 0.35), Color("#6b5d4f"))  # خاکستری-قهوه‌ای
+    # دیوارهای جانبی: کمی روشن‌تر
+    _add_box("LeftWall", Vector3(-7.8, 2.8, 0), Vector3(0.35, 6, 10), Color("#7a6a5a"))
+    _add_box("RightWall", Vector3(7.8, 2.8, 0), Vector3(0.35, 6, 10), Color("#7a6a5a"))
 
     # --- جایگاه‌های موجود ---
     var spots := _creature_spots()
@@ -332,87 +347,188 @@ func _process(_delta: float) -> void:
     _apply_camera_transform(false)
 
 # ====================================================================
-# کنترل لمسی (مدار + زوم + انتخاب)
+# کنترل لمسی (مدار دوربین + زوم + drag موجودات + انتخاب)
 # ====================================================================
+# منطق:
+# - لمس روی یک موجود + drag → جابجایی آن موجود در صفحه‌ی زمین (drag آزاد)
+# - لمس روی فضای خالی + drag → چرخش دوربین (مدار)
+# - دو انگشت pinch → زوم
+# - لمس کوتاه (tap) روی موجود → انتخاب آن
+# - لمس کوتاه (tap) روی فضای خالی → بدون عمل
 func _unhandled_input(event: InputEvent) -> void:
     if event is InputEventScreenTouch:
-        if event.pressed:
-            _touches[event.index] = event.position
-            if _touches.size() == 1:
-                _drag_active = false
-                _drag_start = event.position
-                _drag_total = 0.0
-            elif _touches.size() == 2:
-                # شروع pinch
-                var keys := _touches.keys()
-                _last_pinch_dist = (_touches[keys[0]] - _touches[keys[1]]).length()
-        else:
-            _touches.erase(event.index)
-            if _touches.size() < 2:
-                _last_pinch_dist = 0.0
-            # اگر این آخرین لمس بود و total drag کم بود → tap
-            if _touches.is_empty() and not _drag_active and _drag_total < TAP_THRESHOLD:
-                _pick_creature(event.position)
-            _drag_active = false
+        _handle_screen_touch(event)
     elif event is InputEventScreenDrag:
+        _handle_screen_drag(event)
+    elif event is InputEventMouseButton:
+        _handle_mouse_button(event)
+    elif event is InputEventMouseMotion:
+        _handle_mouse_motion(event)
+
+func _handle_screen_touch(event: InputEventScreenTouch) -> void:
+    if event.pressed:
         _touches[event.index] = event.position
         if _touches.size() == 1:
-            # یک‌انگشتی → مدار (یا شروع)
-            _drag_total += event.relative.length()
-            if _drag_total > TAP_THRESHOLD:
-                _drag_active = true
-            # فقط اگر drag فعال است، چرخش
-            if _drag_active:
-                cam_target_yaw -= event.relative.x * 0.005
-                cam_target_pitch -= event.relative.y * 0.004
-                cam_target_yaw = clamp(cam_target_yaw, -CAM_YAW_LIMIT, CAM_YAW_LIMIT)
-                cam_target_pitch = clamp(cam_target_pitch, CAM_PITCH_MIN, CAM_PITCH_MAX)
+            # شروع: بررسی کن آیا روی یک موجود است
+            _drag_start = event.position
+            _drag_total = 0.0
+            _drag_active = false
+            _creature_drag_active = false
+            _dragged_creature = _pick_creature_at(event.position)
+            if _dragged_creature != null:
+                # لمس روی موجود — در حال انتظار برای drag یا tap
+                pass
         elif _touches.size() == 2:
-            # دو‌انگشتی → زوم
+            # شروع pinch
             var keys := _touches.keys()
-            var curr_dist: float = (_touches[keys[0]] - _touches[keys[1]]).length()
-            if _last_pinch_dist > 0.0:
-                var ratio: float = _last_pinch_dist / curr_dist
-                cam_target_distance = clamp(cam_target_distance * ratio, CAM_DIST_MIN, CAM_DIST_MAX)
-            _last_pinch_dist = curr_dist
-    elif event is InputEventMouseButton:
-        if event.pressed:
-            if event.button_index == MOUSE_BUTTON_LEFT:
-                _drag_start = event.position
-                _drag_total = 0.0
-                _drag_active = false
-            elif event.button_index == MOUSE_BUTTON_WHEEL_UP:
-                cam_target_distance = clamp(cam_target_distance - 0.6, CAM_DIST_MIN, CAM_DIST_MAX)
-            elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-                cam_target_distance = clamp(cam_target_distance + 0.6, CAM_DIST_MIN, CAM_DIST_MAX)
-        else:
-            if event.button_index == MOUSE_BUTTON_LEFT and not _drag_active and _drag_total < TAP_THRESHOLD:
-                _pick_creature(event.position)
-    elif event is InputEventMouseMotion:
-        if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-            _drag_total += event.relative.length()
-            if _drag_total > TAP_THRESHOLD:
-                _drag_active = true
-                cam_target_yaw -= event.relative.x * 0.005
-                cam_target_pitch -= event.relative.y * 0.004
-                cam_target_yaw = clamp(cam_target_yaw, -CAM_YAW_LIMIT, CAM_YAW_LIMIT)
-                cam_target_pitch = clamp(cam_target_pitch, CAM_PITCH_MIN, CAM_PITCH_MAX)
+            _last_pinch_dist = (_touches[keys[0]] - _touches[keys[1]]).length()
+            # اگر در حال drag موجود بودیم، لغو کن
+            _creature_drag_active = false
+            _dragged_creature = null
+    else:
+        _touches.erase(event.index)
+        if _touches.size() < 2:
+            _last_pinch_dist = 0.0
+        # اگر آخرین لمس بود
+        if _touches.is_empty():
+            if _creature_drag_active:
+                # پایان drag موجود — بازگشت به idle
+                _creature_drag_active = false
+                if _dragged_creature != null:
+                    _dragged_creature.set_dragged(false)
+                    if _dragged_creature.behavior:
+                        _dragged_creature.behavior.react_walk_end()
+                    _say(_dragged_creature.creature_name + " جابجا شد.")
+                _dragged_creature = null
+            elif not _drag_active and _drag_total < TAP_THRESHOLD:
+                # tap کوتاه — اگر روی موجود بود، انتخاب کن
+                if _dragged_creature != null:
+                    _select_creature(creatures.find(_dragged_creature))
+                    _say("این " + _dragged_creature.creature_name + " است!")
+                _dragged_creature = null
+            _drag_active = false
 
-# انتخاب موجود با موقعیت لمس (سازگار با v0.2 با بهبود دقت)
-func _pick_creature(screen_position: Vector2) -> void:
+func _handle_screen_drag(event: InputEventScreenDrag) -> void:
+    _touches[event.index] = event.position
+    if _touches.size() == 1:
+        _drag_total += event.relative.length()
+        if _drag_total > TAP_THRESHOLD:
+            # drag فعال
+            if _dragged_creature != null and not _drag_active:
+                # شروع drag موجود
+                _creature_drag_active = true
+                _dragged_creature.set_dragged(true)
+            elif _dragged_creature == null:
+                # drag روی فضای خالی → چرخش دوربین
+                _drag_active = true
+        # اعمال drag
+        if _creature_drag_active and _dragged_creature != null:
+            # جابجایی موجود در صفحه‌ی زمین (drag آزاد)
+            _move_creature_to_screen(_dragged_creature, event.position)
+        elif _drag_active:
+            # چرخش دوربین
+            cam_target_yaw -= event.relative.x * 0.005
+            cam_target_pitch -= event.relative.y * 0.004
+            cam_target_yaw = clamp(cam_target_yaw, -CAM_YAW_LIMIT, CAM_YAW_LIMIT)
+            cam_target_pitch = clamp(cam_target_pitch, CAM_PITCH_MIN, CAM_PITCH_MAX)
+    elif _touches.size() == 2:
+        # دو‌انگشتی → زوم
+        var keys := _touches.keys()
+        var curr_dist: float = (_touches[keys[0]] - _touches[keys[1]]).length()
+        if _last_pinch_dist > 0.0:
+            var ratio: float = _last_pinch_dist / curr_dist
+            cam_target_distance = clamp(cam_target_distance * ratio, CAM_DIST_MIN, CAM_DIST_MAX)
+        _last_pinch_dist = curr_dist
+
+func _handle_mouse_button(event: InputEventMouseButton) -> void:
+    if event.pressed:
+        if event.button_index == MOUSE_BUTTON_LEFT:
+            _drag_start = event.position
+            _drag_total = 0.0
+            _drag_active = false
+            _creature_drag_active = false
+            _dragged_creature = _pick_creature_at(event.position)
+        elif event.button_index == MOUSE_BUTTON_WHEEL_UP:
+            cam_target_distance = clamp(cam_target_distance - 0.6, CAM_DIST_MIN, CAM_DIST_MAX)
+        elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+            cam_target_distance = clamp(cam_target_distance + 0.6, CAM_DIST_MIN, CAM_DIST_MAX)
+    else:
+        if event.button_index == MOUSE_BUTTON_LEFT:
+            if _creature_drag_active:
+                # پایان drag موجود — بازگشت به idle
+                _creature_drag_active = false
+                if _dragged_creature != null:
+                    _dragged_creature.set_dragged(false)
+                    if _dragged_creature.behavior:
+                        _dragged_creature.behavior.react_walk_end()
+                    _say(_dragged_creature.creature_name + " جابجا شد.")
+                _dragged_creature = null
+            elif not _drag_active and _drag_total < TAP_THRESHOLD:
+                # tap کوتاه
+                if _dragged_creature != null:
+                    _select_creature(creatures.find(_dragged_creature))
+                    _say("این " + _dragged_creature.creature_name + " است!")
+                _dragged_creature = null
+            _drag_active = false
+
+func _handle_mouse_motion(event: InputEventMouseMotion) -> void:
+    if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+        _drag_total += event.relative.length()
+        if _drag_total > TAP_THRESHOLD:
+            if _dragged_creature != null and not _drag_active:
+                _creature_drag_active = true
+                _dragged_creature.set_dragged(true)
+            elif _dragged_creature == null:
+                _drag_active = true
+        if _creature_drag_active and _dragged_creature != null:
+            _move_creature_to_screen(_dragged_creature, event.position)
+        elif _drag_active:
+            cam_target_yaw -= event.relative.x * 0.005
+            cam_target_pitch -= event.relative.y * 0.004
+            cam_target_yaw = clamp(cam_target_yaw, -CAM_YAW_LIMIT, CAM_YAW_LIMIT)
+            cam_target_pitch = clamp(cam_target_pitch, CAM_PITCH_MIN, CAM_PITCH_MAX)
+
+# پیدا کردن موجود در موقعیت صفحه (با شعاع 100px)
+func _pick_creature_at(screen_position: Vector2) -> LabCreature:
     if camera == null:
-        return
-    var best := -1
-    var best_distance := 105.0
-    for i in range(creatures.size()):
-        var projected := camera.unproject_position(creatures[i].global_position + Vector3(0, 0.85, 0))
+        return null
+    var best: LabCreature = null
+    var best_distance := 100.0
+    for c in creatures:
+        if not is_instance_valid(c):
+            continue
+        var projected := camera.unproject_position(c.global_position + Vector3(0, 0.85, 0))
         var distance := projected.distance_to(screen_position)
         if distance < best_distance:
             best_distance = distance
-            best = i
-    if best >= 0:
-        _select_creature(best)
-        _say("این " + creatures[best].creature_name + " است!")
+            best = c
+    return best
+
+# جابجایی موجود به موقعیت صفحه (drag آزاد)
+# موقعیت صفحه را به مختصات ۳D روی صفحه‌ی زمین (y=0) تبدیل می‌کند
+func _move_creature_to_screen(creature: LabCreature, screen_pos: Vector2) -> void:
+    if camera == null:
+        return
+    # ساخت یک ray از دوربین از موقعیت صفحه
+    var from := camera.project_ray_origin(screen_pos)
+    var dir := camera.project_ray_normal(screen_pos)
+    # تقاطع با صفحه‌ی y=0 (زمین)
+    # parametric: from + t*dir, where y = 0
+    # from.y + t * dir.y = 0 → t = -from.y / dir.y
+    if abs(dir.y) < 0.001:
+        return  # ray موازی با زمین
+    var t: float = -from.y / dir.y
+    if t < 0:
+        return  # تقاطع در پشت دوربین
+    var world_pos: Vector3 = from + dir * t
+    # اعمال محدودیت (موجود از صحنه خارج نشود)
+    world_pos.x = clamp(world_pos.x, -CREATURE_MOVE_LIMIT_X, CREATURE_MOVE_LIMIT_X)
+    world_pos.z = clamp(world_pos.z, -CREATURE_MOVE_LIMIT_Z, CREATURE_MOVE_LIMIT_Z)
+    world_pos.y = 0  # روی زمین
+    creature.global_position = world_pos
+    # اگر موجود داریم drag می‌کنیم، انیمیشن walk پخش شود
+    if creature.behavior:
+        creature.behavior.react_walk()
 
 # ====================================================================
 # رابط کاربری
@@ -489,7 +605,7 @@ func _build_ui() -> void:
     _add_button(row, "🏡 گسترش", Color("#f39cbd"), Callable(self, "_upgrade_habitat"))
     _add_button(row, "💾 ذخیره", Color("#91b8e8"), Callable(self, "_save_game"))
 
-    var hint := _label("برای انتخاب موجود، روی آن لمس کن | برای چرخش دوربین بکش | برای زوم دو انگشت بکش", 14, Color("#34516c"))
+    var hint := _label("برای جابجایی موجود، روی آن بکش | برای چرخش دوربین، روی فضای خالی بکش | برای زوم دو انگشت بکش", 14, Color("#e0e8f0"))
     hint.position = Vector2(0, 660)
     hint.size = Vector2(1280, 28)
     hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

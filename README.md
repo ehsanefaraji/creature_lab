@@ -71,54 +71,63 @@ The workflow has two jobs:
 
 ## How the GLB files were generated
 
-The 10 GLB files in `assets/creatures/models/` are derived from the
-**Vuena Free Low-Poly Animals CC0** pack (https://github.com/Vuena/free-low-poly-animals-cc0).
+The 10 GLB files in `assets/creatures/models/` are **species-specific** — each
+has unique topology, not a tinted clone of a shared base. They are generated
+programmatically by Python scripts in `tools/glb_gen/`:
 
-Source: 3 hand-modeled animals (cat, fox, owl), each with:
-- ~4200–4700 vertices and ~7000–7900 triangles (LOD0)
-- 19-bone skeleton (cat/fox) or 13-bone skeleton (owl)
-- 12 real keyframe animations (idle, walk, run, jump, eat, sit, sleep, attack, call, hit, death, idle_alt)
-- Embedded PBR materials with albedo + ORM textures
-- CC0 1.0 Universal license (public domain, commercial use, no attribution required)
+- `creature_mesh_builder.py` — mesh primitives (UV sphere, cylinder, cone,
+  box, torus, hemisphere) with proper normals and a MeshBuilder system for
+  per-vertex bone weights.
+- `build_10_species.py` — one builder function per species. Each species has
+  a distinct silhouette and feature set (see the table below).
+- `generate_glb_v2.py` — assembles a complete GLB per species: mesh +
+  21-bone skeleton + vertex skinning + 14 keyframe animations + PBR material.
 
-The two scripts in `tools/glb_gen/`:
-1. `remap_anim_names.py` — renames the source animations to the project's 14
-   `AnimNames` constants (`land` reuses `jump`, `happy` reuses `idle_alt`,
-   `play` reuses `attack`, `discover` reuses `call`, `evolve` reuses `death`,
-   `reaction` reuses `hit`, `hungry` reuses `eat`, etc.)
-2. `clone_glb_to_species.py` — clones each source animal to multiple species
-   and tints the material's `baseColorFactor` to the per-species color from
-   `scripts/creatures/species_catalog.gd`
+### Per-species design
 
-Mapping:
-- cat → slimy, moss_foot, stone_hide, pearl_shell
-- fox → flame_tail, bloom_tail, frost_horn
-- owl → night_glow, wind_balloon, cloud_wool
+| Species | Silhouette | Distinctive features | Bones used |
+|---|---|---|---|
+| slimy | jelly blob | no legs, body+head+base, spots | Head, Neck, Spine, Root |
+| flame_tail | round body | cone flame tail, pointy ears, 4 legs | full rig + Tail_01 |
+| cloud_wool | multi-sphere cloud | no legs, 4 body puffs, sleeping eyes | Head, Neck, Chest, Spine, Root |
+| night_glow | star body | 2 glowing antennae, 5 back spots, 2 legs | full rig (no tail) |
+| moss_foot | heavy body | 6 moss feet, 3 head leaves, body moss | full rig (no tail) |
+| frost_horn | deer-like | crystal horns with 2 branches each, 4 long legs | full rig (no tail) |
+| stone_hide | large armored | 3 stone plates on back, 4 thick legs | full rig (no tail) |
+| pearl_shell | open bivalve | upper+lower shell halves, hinge, floating pearl | Chest, Spine, Root, Head |
+| wind_balloon | balloon | knot below, 3 wind tassels, big eyes | Head, Spine, Chest, Root, Tail_01 |
+| bloom_tail | fox-like | flower tail with 3 buds, head flowers, 4 legs | full rig + Tail_01, Tail_02 |
 
-To regenerate the GLB files from the source:
+### Per-file specs
+
+- ~1300–2200 vertices, ~2200–3600 triangles (mobile-friendly, well within the
+  8K tri budget)
+- 21-bone skeleton with rest positions and inverse bind matrices
+- Vertex skinning: each vertex weighted to 1–2 bones
+- 14 animations matching the project's AnimNames constants:
+  idle, walk, run, jump, land, happy, sad, hungry, eat, play, sleep,
+  discover, evolve, reaction
+- PBR material with per-species baseColorFactor (no textures — pure color)
+
+### How to regenerate
+
 ```bash
-# 1. Download the source GLBs from Vuena's CC0 repo
-mkdir -p /tmp/vuena_glb && cd /tmp/vuena_glb
-for slug in cat fox owl; do
-    curl -L -o "animal_${slug}.glb" \
-        "https://raw.githubusercontent.com/Vuena/free-low-poly-animals-cc0/main/GLB/animal_${slug}.glb"
-done
-
-# 2. Remap animation names
-python3 tools/glb_gen/remap_anim_names.py \
-    /tmp/vuena_glb/animal_cat.glb \
-    /tmp/vuena_glb/animal_fox.glb \
-    /tmp/vuena_glb/animal_owl.glb
-
-# 3. Clone and tint to 10 species
-python3 tools/glb_gen/clone_glb_to_species.py \
-    /tmp/vuena_glb assets/creatures/models/
+python3 tools/glb_gen/generate_glb_v2.py assets/creatures/models/
 ```
 
-If a 3D artist later wants to replace these with custom hand-modeled creatures
-matching each species' silhouette more closely, they can drop new GLB files in
-`assets/creatures/models/` using the same slug names and the same 14 animation
-names; no code changes required.
+This overwrites the 10 <slug>.glb files.
+
+### Validation performed
+
+- All 10 GLB files validated with trimesh (correct vertex/face counts, valid structure)
+- All 10 import cleanly in Godot 4.3 headless editor (one non-blocking warning
+  about non-finite normal at UV sphere poles)
+- Runtime log confirms "Using real GLB animations for visual_root: Visual"
+  for every species (not Placeholder)
+
+If a 3D artist later wants to replace any species with a hand-modeled version,
+they can drop a new GLB file using the same slug name and the same 14
+animation names — no code changes required.
 
 ## Documentation
 

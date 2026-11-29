@@ -142,9 +142,13 @@ func _process(delta: float) -> void:
     if behavior:
         behavior.update_stats(happiness, energy, hunger)
     if aura and is_instance_valid(aura):
-        aura.visible = selected
         aura.rotation.y += delta * 0.65
         aura.scale = Vector3(1.0 + sin(Time.get_ticks_msec() * 0.003) * 0.025, 0.55, 0.72)
+    # اعمال drag offset (موجود در حال drag کمی بالاتر می‌رود)
+    if _drag_offset != _drag_target_offset:
+        _drag_offset = move_toward(_drag_offset, _drag_target_offset, delta * 4.0)
+        if visual and is_instance_valid(visual):
+            visual.position.y = _drag_offset
 
 # --- انتخاب (سازگار با v0.2) ---
 func set_selected(value: bool) -> void:
@@ -156,6 +160,23 @@ func set_selected(value: bool) -> void:
             behavior.react_select()
         else:
             behavior.react_deselect()
+
+# --- حالت drag (feedback بصری) ---
+# وقتی بازیکن در حال drag کردن موجود است:
+# - هاله (aura) طلایی پخش شود
+# - موجود کمی بالاتر شناور شود (نشانه‌ی برداشته شدن)
+var _drag_offset: float = 0.0
+var _drag_target_offset: float = 0.0
+
+func set_dragged(value: bool) -> void:
+    if value:
+        _drag_target_offset = 0.3  # 30cm بالا
+        if aura and is_instance_valid(aura):
+            aura.visible = true
+    else:
+        _drag_target_offset = 0.0
+        if aura and is_instance_valid(aura):
+            aura.visible = selected  # فقط اگر انتخاب شده باشد، باقی بماند
 
 # --- پرش خوشحالی (سازگار با v0.2) ---
 # این متد در v0.2 یک tween بود. در v0.3 از انیمیشن happy استفاده می‌کنیم
